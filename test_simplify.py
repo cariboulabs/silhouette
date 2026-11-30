@@ -8,7 +8,7 @@ from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 from OCP.BRep import BRep_Builder
-from simplify_step import load, main, run, view
+from simplify_step import load, Session, main, run
 
 
 def B(x, y, z, a, b, c):
@@ -89,10 +89,20 @@ def test_instances_shared_and_positions_kept(tmp_path):
     assert sorted(round(float(x.lo[0])) for x in load(o)[0]) == [0, 100]
 
 
-def test_view_reports_source_unchanged(tmp_path):
-    i, _ = save(tmp_path, B(0, 0, 0, 10, 20, 30), B(50, 0, 0, 1, 1, 1))
-    r = view(i, str(tmp_path / "v.glb"))
-    assert r["solids"] == 2 and r["size_mm"] == [51, 20, 30] and (tmp_path / "v.glb").stat().st_size > 500
+def test_preview_matches_export_and_can_change_settings(tmp_path):
+    small = [B(5 * k, 0, 2, 1, 1, 1) for k in range(5)]
+    i, o = save(tmp_path, drill(B(0, 0, 0, 80, 50, 2), (4, 44, 1.5), (40, 25, .3), (50, 25, .3)), *small, B(40, 40, 2, 9, 9, 9))
+    s = Session()
+    info = s.open(i, str(tmp_path / "v.glb"))
+    assert info["solids"] == 7 and info["size_mm"] == [80, 50, 11]
+    none = s.preview({"min_pct": 0}, str(tmp_path / "p.glb"))
+    some = s.preview({"min_pct": 5}, str(tmp_path / "p.glb"))
+    assert none["removed"] == [] and len(some["removed"]) == 5
+    again = s.preview({"min_pct": 0}, str(tmp_path / "p.glb"))
+    assert again == none
+    r = s.save({"min_pct": 5}, o)
+    ok(r)
+    assert (r["solids_out"], r["faces_out"]) == (some["solids_out"], some["faces_out"])
 
 
 def test_bad_input_and_overwrite_refused(tmp_path):

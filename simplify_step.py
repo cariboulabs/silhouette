@@ -39,6 +39,7 @@ from OCP.XCAFDoc import (XCAFDoc_ColorCurv, XCAFDoc_ColorGen, XCAFDoc_ColorSurf,
 
 _face = getattr(TopoDS, "Face_s", None) or TopoDS.Face
 _wire = getattr(TopoDS, "Wire_s", None) or TopoDS.Wire
+progress = lambda frac, text: None   # replaced by the web page
 KEEP_FACES = 8          # already as simple as a box with a hole: never touch
 CLUSTER_GAP = 0.02      # mm; small solids closer than this are one component
 HUGE = 1e6              # mm; bboxes above this come from broken surfaces
@@ -108,7 +109,7 @@ class Def:
         self.shape, self.name, self.color, self.solid = shape, name, color, solid
         self.V, self.T = mesh(shape)
         self.ok = len(self.V) > 0 and np.abs(self.V).max() < HUGE
-        self.out, self.how = None, "exact"
+        self.out, self.how, self.cache = None, "exact", {}
         if self.ok:
             self.lo, self.hi = self.V.min(0), self.V.max(0)
             self.vol = volume(self.V, self.T) if solid else 0.0
@@ -125,13 +126,14 @@ class Inst:
         self.size = float((d.hi - d.lo).max())
 
 
-def load(path):
+def load(path, prog=None):
+    prog = prog or (lambda f: None)
     doc = TDocStd_Document(XStr("x"))
     r = STEPCAFControl_Reader()
     r.SetNameMode(True)
     r.SetColorMode(True)
     if r.ReadFile(path) != IFSelect_RetDone or not r.Transfer(doc):
-        raise ValueError("cannot read STEP file")
+        raise ValueError("The tool cannot read this STEP file.")
     tool = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
     ctool = XCAFDoc_DocumentTool.ColorTool_s(doc.Main())
     defs, insts, bad = {}, [], []
@@ -143,6 +145,18 @@ def load(path):
                 if ctool.GetColor(s, k, q):
                     return (q.Red(), q.Green(), q.Blue())
         return (0.6, 0.6, 0.62)
+
+    def total(l):
+        """Number of leaf instances, for progress."""
+        if ST.IsReference_s(l):
+            t = TDF_Label()
+            ST.GetReferredShape_s(l, t)
+            l = t
+        kids = TDF_LabelSequence()
+        ST.GetComponents_s(l, kids, False)
+        return sum(total(kids.Value(i)) for i in range(1, kids.Length() + 1)) or 1
+
+    done = [0, 1]
 
     def walk(l, loc):
         loc = loc.Multiplied(ST.GetLocation_s(l))
@@ -156,6 +170,8 @@ def load(path):
             for i in range(1, kids.Length() + 1):
                 walk(kids.Value(i), loc)
             return
+        done[0] += 1
+        prog(done[0] / done[1])
         s = ST.GetShape_s(l)
         if s is None or s.IsNull():
             return
@@ -174,10 +190,11 @@ def load(path):
 
     free = TDF_LabelSequence()
     tool.GetFreeShapes(free)
+    done[1] = sum(total(free.Value(i)) for i in range(1, free.Length() + 1)) or 1
     for i in range(1, free.Length() + 1):
         walk(free.Value(i), TopLoc_Location())
     if not insts:
-        raise ValueError("no usable geometry in file")
+        raise ValueError("The file has no geometry that the tool can use.")
     return insts, bad
 
 
@@ -313,8 +330,9 @@ def clusters(items):
     return list(out.values())
 
 
-def run(src, dst, min_size=None, min_pct=5.0, min_hole=2.0, overfill=0.5, max_faces=100, glb=None, src_glb=None):
-    insts, bad = load(src)
+def plan(insts, min_size=None, min_pct=5.0, min_hole=2.0, overfill=0.5, max_faces=100, prog=None):
+    """Decide the fate of every part. Nothing is written, so this also drives the preview."""
+    prog = prog or (lambda f: None)
     LO, HI = np.min([i.lo for i in insts], 0), np.max([i.hi for i in insts], 0)
     diag = float(np.linalg.norm(HI - LO))
     min_size = min_pct / 100 * diag if min_size is None else min_size
@@ -333,8 +351,14 @@ def run(src, dst, min_size=None, min_pct=5.0, min_hole=2.0, overfill=0.5, max_fa
             dropped += c
     if not keep and not boxes:
         keep, dropped = insts, []
-    for d in {id(i.d): i.d for i in keep}.values():
-        simplify(d, min_hole, overfill, 0.5 * diag if len(insts) > 1 else 0.0, max_faces)
+    uniq = list({id(i.d): i.d for i in keep}.values())
+    key = (min_hole, overfill, 0.5 * diag if len(insts) > 1 else 0.0, max_faces)
+    for k, d in enumerate(uniq):
+        if key not in d.cache:
+            simplify(d, *key)
+            d.cache = {key: (d.out, d.how)}
+        d.out, d.how = d.cache[key]
+        prog((k + 1) / len(uniq))
     # a block around a rotated part can poke out of the model; keep such parts exact
     for i in keep:
         if i.d.how != "exact":
@@ -357,40 +381,82 @@ def run(src, dst, min_size=None, min_pct=5.0, min_hole=2.0, overfill=0.5, max_fa
             boxes.append((i.lo, i.hi, i.d.color, i.d.name))
             dropped.remove(i)
             restored += 1
-    write(dst, keep, boxes)
-    rep = verify(dst, LO, HI)
-    src_bad = {i.d.name for i in keep if i.d.how == "exact" and not BRepCheck_Analyzer(i.d.shape).IsValid()}
+    return dict(keep=keep, boxes=boxes, dropped=dropped, hidden=len(inside), restored=restored,
+                min_size=min_size, LO=LO, HI=HI)
+
+
+def placed(i, shape=None):
+    V, T = (i.d.V, i.d.T) if shape is None else mesh(shape)
+    return V @ i.rot.T + mat(i.loc)[:, 3], T, i.d.color
+
+
+def plan_glb(p, path):
+    write_glb(path, [placed(i, i.d.out) for i in p["keep"]] + [(*mesh(box(lo, hi)), c) for lo, hi, c, _ in p["boxes"]])
+
+
+def stats(p, insts):
+    """Numbers known before anything is written."""
+    return dict(solids_in=len(insts), faces_in=sum(i.d.faces for i in insts), dropped=len(p["dropped"]),
+                hidden=p["hidden"], restored_for_envelope=p["restored"], min_size=round(p["min_size"], 3),
+                solids_out=len(p["keep"]) + len(p["boxes"]),
+                faces_out=sum(nfaces(i.d.out) for i in p["keep"]) + 6 * len(p["boxes"]),
+                kinds={k: sum(i.d.how == k for i in p["keep"]) for k in ("exact", "plate", "cylinder", "box")},
+                clusters=len(p["boxes"]) - p["restored"])
+
+
+def export(p, insts, bad, dst, prog=None):
+    prog = prog or (lambda f, t: None)
+    prog(0.0, "Writing STEP")
+    write(dst, p["keep"], p["boxes"])
+    prog(0.4, "Checking the result")
+    rep = stats(p, insts)
+    rep.update(verify(dst, p["LO"], p["HI"]))
+    src_bad = {i.d.name for i in p["keep"] if i.d.how == "exact" and not BRepCheck_Analyzer(i.d.shape).IsValid()}
     if set(rep["invalid_parts"]) - src_bad:      # some surfaces do not survive without pcurves
-        write(dst, keep, boxes, pcurves=1)
-        rep = verify(dst, LO, HI)
+        prog(0.7, "Rewriting with full curve data")
+        write(dst, p["keep"], p["boxes"], pcurves=1)
+        rep.update(verify(dst, p["LO"], p["HI"]))
     rep["invalid_new"] = sorted(set(rep["invalid_parts"]) - src_bad)
-    rep.update(min_size=round(min_size, 3), solids_in=len(insts), faces_in=sum(i.d.faces for i in insts),
-               dropped=len(dropped), hidden=len(inside), restored_for_envelope=restored,
-               unreadable=sorted(set(bad)), n_unreadable=len(bad),
-               kinds={k: sum(i.d.how == k for i in keep) for k in ("exact", "plate", "cylinder", "box")},
-               clusters=len(boxes) - restored)
-    # parts that stay exact and dominate the remaining size
+    rep.update(unreadable=sorted(set(bad)), n_unreadable=len(bad))
     rep["heaviest_exact"] = [[d.name, d.faces] for d in sorted(
-        {id(i.d): i.d for i in keep if i.d.how == "exact"}.values(), key=lambda d: -d.faces)[:5]]
-    if src_glb:
-        write_glb(src_glb, [(i.d.V @ i.rot.T + mat(i.loc)[:, 3], i.d.T, i.d.color) for i in insts])
-    if glb:
-        g = []
-        for i in keep:
-            V, T = mesh(i.d.out)
-            g.append((V @ i.rot.T + mat(i.loc)[:, 3], T, i.d.color))
-        g += [(*mesh(box(lo, hi)), c) for lo, hi, c, _ in boxes]
-        write_glb(glb, g)
+        {id(i.d): i.d for i in p["keep"] if i.d.how == "exact"}.values(), key=lambda d: -d.faces)[:5]]
+    prog(1.0, "Done")
     return rep
 
 
-def view(src, glb):
-    """Preview only: mesh the file as it is."""
+def run(src, dst, glb=None, src_glb=None, **opts):
     insts, bad = load(src)
-    write_glb(glb, [(i.d.V @ i.rot.T + mat(i.loc)[:, 3], i.d.T, i.d.color) for i in insts])
-    lo, hi = np.min([i.lo for i in insts], 0), np.max([i.hi for i in insts], 0)
-    return dict(solids=len(insts), faces=sum(i.d.faces for i in insts), size_mm=(hi - lo).round(3).tolist(),
-                n_unreadable=len(bad))
+    p = plan(insts, **opts)
+    rep = export(p, insts, bad, dst)
+    if src_glb:
+        write_glb(src_glb, [placed(i) for i in insts])
+    if glb:
+        plan_glb(p, glb)
+    return rep
+
+
+class Session:
+    """One loaded file, kept in memory between preview updates (used by the web page)."""
+    def open(self, src, glb):
+        progress(0.02, "Reading STEP file")
+        self.insts, self.bad = load(src, lambda f: progress(0.5 + 0.4 * f, "Building 3D model"))
+        progress(0.92, "Preparing view")
+        write_glb(glb, [placed(i) for i in self.insts])
+        self.index = {id(i): k for k, i in enumerate(self.insts)}
+        lo, hi = np.min([i.lo for i in self.insts], 0), np.max([i.hi for i in self.insts], 0)
+        return dict(solids=len(self.insts), faces=sum(i.d.faces for i in self.insts),
+                    size_mm=(hi - lo).round(3).tolist(), n_unreadable=len(self.bad))
+
+    def preview(self, opts, glb):
+        self.p = plan(self.insts, prog=lambda f: progress(0.9 * f, "Updating preview"), **opts)
+        self.opts = opts
+        plan_glb(self.p, glb)
+        return dict(stats(self.p, self.insts), removed=[self.index[id(i)] for i in self.p["dropped"]])
+
+    def save(self, opts, dst):
+        if getattr(self, "opts", None) != opts:
+            self.p, self.opts = plan(self.insts, **opts), opts
+        return export(self.p, self.insts, self.bad, dst, progress)
 
 
 def write(dst, keep, boxes, pcurves=0):
@@ -436,12 +502,12 @@ def verify(dst, LO, HI):
 def write_glb(path, parts):
     import trimesh
     s = trimesh.Scene()
-    for V, T, c in parts:
+    for k, (V, T, c) in enumerate(parts):
         if len(T):
             m = trimesh.Trimesh(V * 0.001, T, process=False)
             m.visual = trimesh.visual.TextureVisuals(material=trimesh.visual.material.PBRMaterial(
                 baseColorFactor=[*(int(255 * x) for x in c), 255], metallicFactor=0.1, roughnessFactor=0.7))
-            s.add_geometry(m)
+            s.add_geometry(m, node_name=f"p{k}", geom_name=f"g{k}")
     s.export(path)
 
 
@@ -463,7 +529,8 @@ def main(argv=None):
     if os.path.realpath(a.src) == os.path.realpath(a.dst):
         p.error("refusing to overwrite the input file")
     try:
-        rep = run(a.src, a.dst, a.min_size, a.min_pct, a.min_hole, a.overfill, a.max_faces, a.glb, a.src_glb)
+        rep = run(a.src, a.dst, glb=a.glb, src_glb=a.src_glb, min_size=a.min_size, min_pct=a.min_pct,
+                  min_hole=a.min_hole, overfill=a.overfill, max_faces=a.max_faces)
     except (ValueError, RuntimeError) as e:
         sys.exit(f"error: {e}")
     rep["bytes_in"], rep["bytes_out"] = os.path.getsize(a.src), os.path.getsize(a.dst)
