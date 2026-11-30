@@ -5,3 +5,4 @@ __pycache__/
 *.STEP
 *.STP
 *.glb
+_site/

@@ -2,12 +2,15 @@
 
 Turns any STEP file into a light envelope model: same origin, same outer size, far fewer faces.
 
-## Run the web page
+## Web page
 
-    docker run --rm -p 127.0.0.1:7860:7860 ghcr.io/cariboulabs/step-simplifier
+`site/` is a static page that runs `simplify_step.py` in the visitor's browser (Pyodide + OCP.wasm).
+Files are not uploaded; a CSP limits connections to the page's own origin. Every push to `main` tests and
+deploys it to GitHub Pages. **The page, including `simplify_step.py`, is public.**
 
-Open http://localhost:7860. There is no login: to serve it to the company, put it behind the VPN or an
-authenticating proxy. Uploads stay on that machine and are removed after about an hour.
+    ./build_site.sh && python3 -m http.server -d _site
+
+Dependencies are pinned and checked against `vendor.sha256`.
 
 ## Command line
 
