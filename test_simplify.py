@@ -8,7 +8,7 @@ from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 from OCP.BRep import BRep_Builder
-from simplify_step import load, main, run
+from simplify_step import load, main, run, view
 
 
 def B(x, y, z, a, b, c):
@@ -87,6 +87,12 @@ def test_instances_shared_and_positions_kept(tmp_path):
     i, o = save(tmp_path, s, s.Moved(TopLoc_Location(t)))
     ok(run(i, o))
     assert sorted(round(float(x.lo[0])) for x in load(o)[0]) == [0, 100]
+
+
+def test_view_reports_source_unchanged(tmp_path):
+    i, _ = save(tmp_path, B(0, 0, 0, 10, 20, 30), B(50, 0, 0, 1, 1, 1))
+    r = view(i, str(tmp_path / "v.glb"))
+    assert r["solids"] == 2 and r["size_mm"] == [51, 20, 30] and (tmp_path / "v.glb").stat().st_size > 500
 
 
 def test_bad_input_and_overwrite_refused(tmp_path):

@@ -1,0 +1,17 @@
+Copyright (c) 2026 Caribou Labs. All rights reserved.
+
+This licence covers the original code in this project (simplify_step.py, build_site.sh, the tests
+and the files in site/, other than site/licenses/).
+
+1. You may use the hosted web page, free of charge, for any lawful purpose. You keep all rights in
+   the files you process and in the results.
+2. You may not copy, modify, publish, redistribute or sell the original code without written
+   permission, except as needed to run the page in your browser or as stated in 3.
+3. Nothing here limits rights granted by the licences of third-party components, listed in
+   site/licenses.html. You may modify the original code for your own use, and reverse engineer it for
+   debugging such modifications, to the extent those licences require this to be permitted, and may
+   run it with modified versions of those components.
+4. THE SOFTWARE AND ITS RESULTS ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. TO THE
+   EXTENT PERMITTED BY LAW, THE COPYRIGHT HOLDER IS NOT LIABLE FOR ANY CLAIM OR DAMAGES ARISING FROM
+   THE SOFTWARE, ITS RESULTS OR THEIR USE. Check every result before relying on it.

@@ -45,7 +45,8 @@ try {
 } catch { $("views").hidden = true; }                 // no WebGL: conversion still works
 
 const status = (t, err) => { $("status").textContent = t; $("status").classList.toggle("err", !!err); };
-const enable = () => { $("go").disabled = busy || !file; };
+const enable = () => { $("go").disabled = $("view").disabled = busy || !file; };
+const solo = (on) => { $("simp").hidden = on; $("views").classList.toggle("one", on); };
 function start() {
   worker?.terminate();
   worker = new Worker("./worker.js", { type: "module" });
@@ -55,12 +56,19 @@ function start() {
     if (m.ready) return busy || status("Ready.");
     busy = false; enable();
     if (m.error) { status(m.error, true); return restart(); }
-    await done(m);
+    if (m.info) { status("Done."); restart(); return shown(m); }
+    solo(false); await done(m);
   };
 }
 // memory is never given back by the engine: use a fresh one per job
 function restart() { worker.terminate(); worker = null; }
 const cell = (t) => Object.assign(document.createElement("td"), { textContent: t });
+async function shown({ info: r, src }) {
+  solo(true);
+  $("info").textContent = `${r.solids} solids, ${r.faces} faces, size ${r.size_mm.join(" × ")} mm.` +
+    (r.n_unreadable ? ` ⚠ ${r.n_unreadable} parts had unusable geometry and are not shown.` : "");
+  if (A) await A.show(src);
+}
 async function done(m) {
   const r = m.rep, mb = (n) => (n / 1e6).toFixed(2) + " MB", t = $("table");
   t.replaceChildren(...[["", "Original", "Simplified"], ["File", mb(file.size), mb(m.step.byteLength)],
@@ -83,20 +91,22 @@ async function done(m) {
 function pick(f) {
   if (!f || busy) return;
   if (!/\.ste?p$/i.test(f.name)) return status("Please choose a .step or .stp file.", true);
-  file = f; $("name").textContent = `${f.name} (${(f.size / 1e6).toFixed(1)} MB)`; $("result").hidden = true; enable();
+  file = f; $("name").textContent = `${f.name} (${(f.size / 1e6).toFixed(1)} MB)`; $("result").hidden = true; $("info").textContent = ""; enable();
 }
 $("file").onchange = (e) => { pick(e.target.files[0]); e.target.value = ""; };
 const z = $("drop");
 for (const ev of ["dragover", "dragleave", "drop"]) document.addEventListener(ev, (e) => {
   e.preventDefault(); z.classList.toggle("over", ev === "dragover"); if (ev === "drop") pick(e.dataTransfer.files[0]); });
 for (const o of document.querySelectorAll("output")) { const i = $(o.htmlFor.value), f = () => (o.value = i.value); i.oninput = f; f(); }
-$("go").onclick = async () => {
-  busy = true; enable(); $("result").hidden = true; status("Working…");
+async function run(view) {
+  busy = true; enable(); $("result").hidden = true; status("Working…"); $("info").textContent = "";
   if (!worker) start();
   let buf;
   try { buf = await file.arrayBuffer(); } catch { busy = false; enable(); return status("Could not read the file.", true); }
   const v = (id) => Number($(id).value), opts = { min_pct: v("pct"), min_hole: v("hole"), overfill: v("fill"), max_faces: v("faces") };
   if (v("abs") > 0) opts.min_size = v("abs");
-  worker.postMessage({ buf, opts }, [buf]);
-};
+  worker.postMessage({ buf, opts, view }, [buf]);
+}
+$("go").onclick = () => run(false);
+$("view").onclick = () => run(true);
 start();

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Caribou Labs. All rights reserved. See LICENSE.
 """Make a lightweight envelope model from any STEP file.
 
 python simplify_step.py in.step out.step [--min-size MM] [--min-hole MM] [--overfill 0.5]
@@ -381,6 +382,15 @@ def run(src, dst, min_size=None, min_pct=5.0, min_hole=2.0, overfill=0.5, max_fa
         g += [(*mesh(box(lo, hi)), c) for lo, hi, c, _ in boxes]
         write_glb(glb, g)
     return rep
+
+
+def view(src, glb):
+    """Preview only: mesh the file as it is."""
+    insts, bad = load(src)
+    write_glb(glb, [(i.d.V @ i.rot.T + mat(i.loc)[:, 3], i.d.T, i.d.color) for i in insts])
+    lo, hi = np.min([i.lo for i in insts], 0), np.max([i.hi for i in insts], 0)
+    return dict(solids=len(insts), faces=sum(i.d.faces for i in insts), size_mm=(hi - lo).round(3).tolist(),
+                n_unreadable=len(bad))
 
 
 def write(dst, keep, boxes, pcurves=0):

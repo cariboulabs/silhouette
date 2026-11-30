@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 PYODIDE=0.29.3 THREE=0.170.0
 OCP=cadquery_ocp_novtk-7.9.3.0-cp313-cp313-pyemscripten_2025_0_wasm32.whl
 rm -rf _site && mkdir -p _site/vendor/pyodide _site/vendor/three/{loaders,controls,utils}
-cp site/* simplify_step.py _site/
+cp -r site/* simplify_step.py LICENSE _site/ && mv _site/LICENSE _site/LICENSE.txt
 get() { curl -fsSL --retry 3 -o "$2" "$1"; }
 CDN=https://cdn.jsdelivr.net/pyodide/v$PYODIDE/full
 for f in pyodide.mjs pyodide.asm.js pyodide.asm.wasm python_stdlib.zip pyodide-lock.json; do get $CDN/$f _site/vendor/pyodide/$f; done
@@ -17,6 +17,10 @@ python3 -m pip download -q --no-deps --only-binary :all: --python-version 3.13 -
 N=https://cdn.jsdelivr.net/npm/three@$THREE
 get $N/build/three.module.js _site/vendor/three/three.module.js
 for f in loaders/GLTFLoader.js controls/OrbitControls.js utils/BufferGeometryUtils.js; do get $N/examples/jsm/$f _site/vendor/three/$f; done
+mkdir -p _site/source   # LGPL: corresponding source is offered from the same place as the binary
+get https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/V7_9_3.tar.gz _site/source/OCCT-7.9.3.tar.gz
+get https://github.com/yeicor/OCP.wasm/archive/938e2c380612ad04527d6bb533e89508912b9d65.tar.gz _site/source/OCP.wasm.tar.gz
+get https://github.com/CadQuery/OCP/releases/download/7.9.3.0/OCP_src_stubs_Linux.zip _site/source/OCP-7.9.3.0-src.zip
 echo "[\"$NP\", \"$OCP\", \"$TM\"]" > _site/vendor/wheels.json
 if [ -f vendor.sha256 ]; then sha256sum --quiet -c vendor.sha256; else echo "no vendor.sha256: not verified" >&2; fi
 python3 - <<'P'

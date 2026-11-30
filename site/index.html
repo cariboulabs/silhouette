@@ -19,15 +19,15 @@ header{grid-column:1/-1}h1{margin:0;font-size:1.6rem}header p{margin:4px 0 0;col
 label.f{display:block;margin:16px 0 0}input[type=range]{width:100%;accent-color:var(--acc)}input[type=number]{width:7em}
 details{margin-top:16px}summary{cursor:pointer}
 button,#dl{display:block;width:100%;margin-top:18px;padding:12px;border:0;border-radius:8px;background:var(--acc);color:var(--acctext);font:600 1rem system-ui;text-align:center;text-decoration:none;cursor:pointer}
-button:disabled{opacity:.45;cursor:default}#status{min-height:1.5em;margin:12px 0 0;color:var(--mute)}#status.err{color:var(--acc);font-weight:600}
+button:disabled{opacity:.45;cursor:default}button.alt{background:none;color:var(--acc);border:2px solid var(--acc)}#status{min-height:1.5em;margin:12px 0 0;color:var(--mute)}#status.err{color:var(--acc);font-weight:600}
 table{border-collapse:collapse;width:100%;margin-top:14px;font-variant-numeric:tabular-nums}td{border-bottom:1px solid var(--line);padding:5px 4px}
 #notes p{margin:8px 0;font-size:.92rem}#views{display:grid;gap:16px;align-content:start}figure{margin:0;background:var(--card);border:1px solid var(--line);border-radius:10px}
-figcaption{padding:8px 12px;color:var(--mute)}.v{height:380px}canvas{display:block;width:100%;height:100%}
+figcaption{padding:8px 12px;color:var(--mute)}.v{height:380px}#views.one .v{height:70vh}canvas{display:block;width:100%;height:100%}
 footer{grid-column:1/-1;color:var(--mute);font-size:.85rem}footer a{color:inherit}
 </style>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/"}}</script>
 <main>
-<header><h1>STEP simplifier</h1><p>Makes a light envelope model from any STEP file. Runs entirely in your browser: your file is not uploaded.</p></header>
+<header><h1>STEP simplifier</h1><p>View any STEP file, or make a light envelope model from it. Runs entirely in your browser: your file is not uploaded.</p></header>
 <section>
 <label id="drop"><input id="file" type="file" accept=".step,.stp"><span id="name">Drop a STEP file here, or click to choose</span></label>
 <label class="f" for="pct">Drop parts smaller than <output for="pct"></output>% of the model</label><input id="pct" type="range" min="0" max="20" step=".5" value="5">
@@ -37,12 +37,14 @@ footer{grid-column:1/-1;color:var(--mute);font-size:.85rem}footer a{color:inheri
 <label class="f" for="fill">Allowed empty space in a block: <output for="fill"></output></label><input id="fill" type="range" min="0" max=".9" step=".05" value=".5">
 <label class="f" for="faces">Turn parts into blocks above <output for="faces"></output> faces</label><input id="faces" type="range" min="10" max="1000" step="10" value="100">
 </details>
+<button id="view" class="alt" disabled>View only</button>
 <button id="go" disabled>Simplify</button>
 <p id="status" role="status"></p>
+<p id="info"></p>
 <div id="result" hidden><a id="dl">Download STEP</a><table id="table"></table><div id="notes"></div></div>
 </section>
-<section id="views"><figure><figcaption>Simplified</figcaption><div class="v" id="after"></div></figure><figure><figcaption>Original</figcaption><div class="v" id="before"></div></figure></section>
-<footer>Built on <a href="https://dev.opencascade.org">Open CASCADE</a> (LGPL 2.1) via <a href="https://github.com/yeicor/OCP.wasm">OCP.wasm</a>, Pyodide (MPL 2.0), NumPy, trimesh, three.js.</footer>
+<section id="views"><figure id="simp"><figcaption>Simplified</figcaption><div class="v" id="after"></div></figure><figure><figcaption>Original</figcaption><div class="v" id="before"></div></figure></section>
+<footer>Uses Open CASCADE Technology (LGPL 2.1). <a href="licenses.html">Licences and source</a>. Provided as is, without warranty.</footer>
 </main>
 <script type="module" src="./main.js"></script>
 </html>

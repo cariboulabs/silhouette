@@ -14,14 +14,20 @@ ready.catch((e) => postMessage({ error: "Engine failed to load: " + e.message, f
 onmessage = async ({ data }) => {
   try {
     await ready;
-    say("Simplifying… large files take a minute or more.");
+    if (!data.view) say("Simplifying… large files take a minute or more.");
     py.FS.writeFile("/i.step", new Uint8Array(data.buf));
     data.buf = null;
+    const get = (p) => py.FS.readFile(p).buffer;
+    if (data.view) {
+      say("Opening… large files take up to a minute.");
+      const info = JSON.parse(await py.runPythonAsync(`import json, simplify_step as s\njson.dumps(s.view("/i.step", "/s.glb"))`));
+      const src = get("/s.glb");
+      return postMessage({ info, src }, [src]);
+    }
     py.globals.set("opts", JSON.stringify(data.opts));
     const rep = await py.runPythonAsync(`
 import json, simplify_step as s
 json.dumps(s.run("/i.step", "/o.step", glb="/o.glb", src_glb="/s.glb", **json.loads(opts)))`);
-    const get = (p) => py.FS.readFile(p).buffer;
     const m = { rep: JSON.parse(rep), step: get("/o.step"), glb: get("/o.glb"), src: get("/s.glb") };
     postMessage(m, [m.step, m.glb, m.src]);
   } catch (e) {
