@@ -63,12 +63,18 @@ def bbox(s):
     return np.array(g[:3]), np.array(g[3:])
 
 
+def not_memory(e):
+    """Out of memory must stop the job; swallowed, it would silently lose geometry."""
+    if isinstance(e, MemoryError) or "OutOfMemory" in type(e).__name__ or "bad_alloc" in str(e):
+        raise MemoryError("out of memory") from e
+
+
 def mesh(shape, lin=0.05, ang=0.5):
     """Vertices, triangles. Faces OCCT cannot mesh are skipped."""
     try:
         BRepMesh_IncrementalMesh(shape, lin, False, ang)
-    except Exception:
-        pass
+    except Exception as e:
+        not_memory(e)
     V, T, off = [], [], 0
     for f in subs(shape, TopAbs_FACE):
         f, loc = _face(f), TopLoc_Location()
@@ -303,7 +309,8 @@ def simplify(d, min_hole, overfill, box_limit, max_faces):
             if s is not None and nfaces(s) < d.faces and encloses(d, s):
                 d.out, d.how = s, how
                 return
-        except Exception:
+        except Exception as e:
+            not_memory(e)
             continue  # OCCT failed on this recipe; next one, finally the exact part
 
 
@@ -404,6 +411,10 @@ def stats(p, insts):
                 clusters=len(p["boxes"]) - p["restored"])
 
 
+def source_invalid(p):
+    return {i.d.name for i in p["keep"] if i.d.how == "exact" and not BRepCheck_Analyzer(i.d.shape).IsValid()}
+
+
 def export(p, insts, bad, dst, prog=None):
     prog = prog or (lambda f, t: None)
     prog(0.0, "Writing STEP")
@@ -411,7 +422,7 @@ def export(p, insts, bad, dst, prog=None):
     prog(0.4, "Checking the result")
     rep = stats(p, insts)
     rep.update(verify(dst, p["LO"], p["HI"]))
-    src_bad = {i.d.name for i in p["keep"] if i.d.how == "exact" and not BRepCheck_Analyzer(i.d.shape).IsValid()}
+    src_bad = source_invalid(p)
     if set(rep["invalid_parts"]) - src_bad:      # some surfaces do not survive without pcurves
         prog(0.7, "Rewriting with full curve data")
         write(dst, p["keep"], p["boxes"], pcurves=1)
@@ -458,6 +469,15 @@ class Session:
             self.p, self.opts = plan(self.insts, **opts), opts
         return export(self.p, self.insts, self.bad, dst, progress)
 
+    def write(self, opts, dst, pcurves=0):
+        """save() without the check: the page runs verify() in a second engine, which has its own memory."""
+        if getattr(self, "opts", None) != opts:
+            self.p, self.opts = plan(self.insts, **opts), opts
+        progress(0.1, "Writing STEP")
+        write(dst, self.p["keep"], self.p["boxes"], pcurves)
+        return dict(stats(self.p, self.insts), src_bad=sorted(source_invalid(self.p)), n_unreadable=len(self.bad),
+                    LO=self.p["LO"].tolist(), HI=self.p["HI"].tolist())
+
 
 def write(dst, keep, boxes, pcurves=0):
     doc = TDocStd_Document(XStr("o"))
@@ -489,6 +509,7 @@ def write(dst, keep, boxes, pcurves=0):
 
 def verify(dst, LO, HI):
     """Re-read what was written; trust nothing held in memory."""
+    LO, HI = np.array(LO), np.array(HI)
     insts, bad = load(dst)
     lo, hi = np.min([i.lo for i in insts], 0), np.max([i.hi for i in insts], 0)
     err = float(np.abs(np.r_[lo - LO, hi - HI]).max())

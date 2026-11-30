@@ -8,7 +8,7 @@ from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 from OCP.BRep import BRep_Builder
-from simplify_step import load, Session, main, run
+from simplify_step import load, Session, main, not_memory, run, verify
 
 
 def B(x, y, z, a, b, c):
@@ -103,6 +103,24 @@ def test_preview_matches_export_and_can_change_settings(tmp_path):
     r = s.save({"min_pct": 5}, o)
     ok(r)
     assert (r["solids_out"], r["faces_out"]) == (some["solids_out"], some["faces_out"])
+
+
+def test_staged_save_matches_save(tmp_path):
+    i, o = save(tmp_path, drill(B(0, 0, 0, 80, 50, 2), (4, 44, 1.5), (40, 25, .3)), B(40, 40, 2, 9, 9, 9))
+    s = Session()
+    s.open(i, str(tmp_path / "v.glb"))
+    whole = s.save({"min_pct": 5}, o)
+    for pcurves in (0, 1):
+        r = s.write({"min_pct": 5}, o, pcurves)
+        c = verify(o, r["LO"], r["HI"])
+        assert {k: whole[k] for k in c} == c and set(c["invalid_parts"]) <= set(r["src_bad"])
+
+
+def test_out_of_memory_is_not_swallowed():
+    not_memory(RuntimeError("bad surface"))
+    for e in (MemoryError(), RuntimeError("std::bad_alloc")):
+        with pytest.raises(MemoryError):
+            not_memory(e)
 
 
 def test_bad_input_and_overwrite_refused(tmp_path):

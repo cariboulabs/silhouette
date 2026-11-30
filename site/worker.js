@@ -16,7 +16,10 @@ class W(s.Session):
     def do(self, op, arg):
         if op == "open": r = self.open("/i.step", "/o.glb")
         elif op == "preview": r = self.preview(json.loads(arg), "/o.glb")
-        else: r = self.save(json.loads(arg), "/o.step")
+        elif op == "write":
+            a = json.loads(arg); r = self.write(a["opts"], "/o.step", a["pcurves"])
+        else:
+            a = json.loads(arg); s.progress(0.1, "Checking the result"); r = s.verify("/i.step", a["LO"], a["HI"])
         return json.dumps(r)
 W()`);
   postMessage({ ready: true });
@@ -24,18 +27,23 @@ W()`);
 ready.catch((e) => postMessage({ error: "The engine did not start. " + e.message, fatal: true }));
 let queue = Promise.resolve();
 onmessage = ({ data }) => { queue = queue.then(() => handle(data)); };
+const OOM = /MemoryError|OutOfMemory|bad_alloc|out of memory|memory access out of bounds|enlarge memory|buffer allocation failed|invalid (typed )?array length/i;
 async function handle({ id, op, buf, opts }) {
   job = id;
   try {
     await ready;
-    if (op === "open") { py.FS.writeFile("/i.step", new Uint8Array(buf)); buf = null; }
+    if (buf) { py.FS.writeFile("/i.step", new Uint8Array(buf)); buf = null; }
     const info = JSON.parse(session.do(op, JSON.stringify(opts || {})));
-    if (op === "open") py.FS.unlink("/i.step");
-    const out = py.FS.readFile(op === "save" ? "/o.step" : "/o.glb").buffer;
-    postMessage({ job, op, info, out }, [out]);
+    const path = { open: "/o.glb", preview: "/o.glb", write: "/o.step" }[op];
+    let out = null;
+    if (path) { out = py.FS.readFile(path).buffer; py.FS.unlink(path); }
+    if (op === "open" || op === "check") py.FS.unlink("/i.step");
+    postMessage({ job, op, info, out, heap: py._module.HEAP8.length }, out ? [out] : []);
   } catch (e) {
     const t = String(e.message || e).trim().split("\n").pop();
     const known = /ValueError: (.*)/.exec(t);
-    postMessage({ job, op, error: known ? known[1] : "The tool cannot process this file. " + t.slice(0, 160), fatal: !known || op === "open" });
+    // a real out-of-memory often arrives as another error ("function signature mismatch"), so also look at the heap
+    const oom = OOM.test(String(e.message || e)) || py?._module.HEAP8.length > 0.95 * 4294901760;
+    postMessage({ job, op, oom, error: known ? known[1] : "The tool cannot process this file. " + t.slice(0, 160), fatal: oom || !known || op === "open" });
   }
 }
