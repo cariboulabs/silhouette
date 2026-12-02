@@ -1,13 +1,19 @@
+<img src="site/mark.svg" width="64" height="64" alt="">
+
 # Silhouette
 
 Turns a STEP or IGES model into a light model: same origin, same outer size, far fewer faces.
 It writes STEP (exact solids), STL (mesh, mm) or GLB (glTF mesh with colours, metres, Y up).
 
+**Use it in your browser: <https://cariboulabs.github.io/silhouette/>**. Free, by Caribou Labs. The file stays on your computer.
+
+Use the result to share a product for integration and fit, or to show it in a viewer, without sending the heavy model.
+
 ## Web page
 
 `site/` is a static page that runs `silhouette.py` in the visitor's browser (Pyodide + OCP.wasm).
 Files are not uploaded; a CSP limits connections to the page's own origin. Every push to `main` tests and
-deploys it to GitHub Pages. **The page, including `silhouette.py`, is public.**
+deploys it to GitHub Pages at the address above. **The page, including `silhouette.py`, is public.**
 
     ./build_site.sh && python3 -m http.server -d _site
 
