@@ -5,6 +5,9 @@ const $ = (id) => document.getElementById(id), mb = (n) => (n / 1e6).toFixed(2) 
 let A, B, worker, spare, file, url, id = 0, active = null, next = null, opened = false, removed = [], t0 = 0, shownFrac = 0;
 let checker = null, saving = null, heap = 0, blind = false, pickNo = 0;
 // Each engine is 32-bit: 4.29 GB at most. Measured: 0.31 GB to start, then up to about 7 x the file size.
+// Output formats: STEP keeps exact solids; STL and GLB are meshes for printers and viewers.
+const FORMATS = { step: { ext: ".step", mime: "model/step", name: "STEP" }, stl: { ext: ".stl", mime: "model/stl", name: "STL" }, glb: { ext: ".glb", mime: "model/gltf-binary", name: "GLB" } };
+const READS = /\.(step|stp|iges|igs)$/i, ext = (n) => n.slice(n.lastIndexOf(".")).toLowerCase(), fmt = () => FORMATS[document.querySelector("[name=fmt]:checked").value];
 const LIMIT = 4.29e9, need = (f) => 0.31e9 + 7 * f.size, big = (f) => need(f) > 0.5 * LIMIT, gb = (n) => (n / 1e9).toFixed(1) + " GB";
 // --- popup: gives true for the first button. Esc gives false. Popups wait for each other. ---
 let popups = Promise.resolve();
@@ -35,18 +38,18 @@ function fresh() { endCheck(); heap = 0; worker?.terminate(); worker = spare || 
 function send(op, extra = {}, transfer = [], w = worker) {
   active = { id: ++id, op }; t0 = performance.now(); shownFrac = 0;
   w.postMessage({ id, op, ...extra }, transfer);
-  bar(0, op === "open" ? (w.up ? "Read the STEP file" : "Start the engine") : op === "preview" ? "Update the preview" : op === "check" ? "Examine the result" : "Write the STEP file");
+  bar(0, op === "open" ? (w.up ? "Read the file" : "Start the engine") : op === "preview" ? "Update the preview" : op === "check" ? "Examine the result" : "Write the file");
   sync();
 }
-const LABEL = { "Reading STEP file": "Read the STEP file (estimated time)", "Building 3D model": "Make the 3D model", "Preparing view": "Prepare the view",
-  "Updating preview": "Update the preview", "Writing STEP": "Write the STEP file", "Checking the result": "Examine the result",
+const LABEL = { "Reading the file": "Read the file (estimated time)", "Building 3D model": "Make the 3D model", "Preparing view": "Prepare the view",
+  "Updating preview": "Update the preview", "Writing the file": "Write the file", "Checking the result": "Examine the result",
   "Rewriting with full curve data": "Write the file again with all curve data", Done: "Completed" };
 async function receive(w, m) {
   if (m.ready) { w.up = true; return; }
   if (w !== worker && w !== checker) { if (w === spare && m.fatal) spare = null; return; }
   if (m.error && (!active || (w === worker && active.op === "check"))) { if (m.fatal && w === worker) fail(m.error, true, m.oom); return; }
   if (!active || (m.job && m.job !== active.id)) return;
-  if (m.prog !== undefined) { active.read = m.text === "Reading STEP file" ? performance.now() : 0; return bar(m.prog, LABEL[m.text] || m.text); }
+  if (m.prog !== undefined) { active.read = m.text === "Reading the file" ? performance.now() : 0; return bar(m.prog, LABEL[m.text] || m.text); }
   const op = active.op;
   if (m.error && op === "check") return unchecked(m);
   if (m.error) return fail(m.error, m.fatal, m.oom);
@@ -55,7 +58,7 @@ async function receive(w, m) {
   try {
     if (op === "open") await onOpen(m); else if (op === "preview") await onPreview(m); else if (op === "write") onWrite(m); else onCheck(m);
   } catch (e) { return fail(String(e.message || e), false); }
-  sync(); if (!active) idle(op === "check" ? "The STEP file is ready." : "The preview is ready.");
+  sync(); if (!active) idle(op === "check" ? "The file is ready." : "The preview is ready.");
   if (next && !active) { const f = next; next = null; f(); }
 }
 async function fail(t, dead = true, oom = false) {
@@ -78,7 +81,7 @@ async function see(f) {
   if (!A || blind) return;
   try { await f(); } catch (e) {
     blind = true; try { A.clear(); B.clear(); } catch {}
-    popup("The view cannot show this model", "You can still make the STEP file.\n\n" + String(e.message || e).slice(0, 160));
+    popup("The view cannot show this model", "You can still make the file.\n\n" + String(e.message || e).slice(0, 160));
   }
 }
 function bar(f, text) {
@@ -118,37 +121,38 @@ function onWrite(m) {
   saving = { ...saving, info: m.info, out: m.out };
   checker = spare || make(); spare = null;
   const buf = m.out.slice(0);
-  send("check", { buf, opts: { LO: m.info.LO, HI: m.info.HI } }, [buf], checker);
+  send("check", { buf, opts: { src: "/i" + saving.fmt.ext, LO: m.info.LO, HI: m.info.HI } }, [buf], checker);
 }
 function onCheck(m) {
-  const { info, out, opts, pcurves } = saving;
+  const { info, out, opts, pcurves, fmt: f } = saving;
   checker.terminate(); checker = null;
   const invalid_new = m.info.invalid_parts.filter((x) => !info.src_bad.includes(x));
-  if (invalid_new.length && !pcurves) { saving = { opts, pcurves: 1 }; return send("write", { opts: { opts, pcurves: 1 } }); }
+  if (invalid_new.length && !pcurves) { saving = { opts, pcurves: 1, fmt: f }; return send("write", { opts: { opts, pcurves: 1, dst: "/o" + f.ext } }); }
   saving = null; if (!big(file)) spare ||= make();
-  onSave({ info: { ...info, ...m.info, invalid_new }, out });
+  onSave({ info: { ...info, ...m.info, invalid_new }, out, fmt: f });
 }
 async function unchecked(m) {
   const s = saving, n = pickNo; active = null; endCheck(); sync(); idle("The check stopped.");
   const text = (m.oom ? "There was not enough memory to check the file." : m.error) + "\n\nThe file is written, but the tool did not examine its dimensions and geometry.";
-  if (await popup("The file is not checked", text, "Keep the file", "Discard") && n === pickNo && !active) { onSave({ info: { ...s.info, unchecked: true }, out: s.out }); idle("The STEP file is not checked."); return; }
+  if (await popup("The file is not checked", text, "Keep the file", "Discard") && n === pickNo && !active) { onSave({ info: { ...s.info, unchecked: true }, out: s.out, fmt: s.fmt }); idle("The file is not checked."); return; }
   if (next && !active && opened) { const f = next; next = null; f(); }
 }
 function onSave(m) {
-  const r = m.info, n = [];
+  const r = m.info, n = [], f = m.fmt, mesh = f !== FORMATS.step;
   if (r.unchecked) { n.push("⚠ WARNING: This file is not checked. Examine it before you use it."); Object.assign(r, { envelope_ok: true, invalid_new: [] }); }
   if (!r.envelope_ok) n.push(`⚠ WARNING: The outer dimensions are not the same (${r.envelope_error_mm} mm difference). Do not use this file.`);
   if (r.invalid_new.length) n.push("⚠ WARNING: These parts have incorrect geometry: " + r.invalid_new.slice(0, 5).join(", "));
   if (r.n_unreadable) n.push(`⚠ ${r.n_unreadable} parts are missing because their geometry is incorrect.`);
-  if (m.out.byteLength > 0.8 * file.size) n.push("The file is not much smaller. The tool does not remove features from a single part.");
-  if (!r.unchecked && r.envelope_ok && !r.invalid_new.length) n.unshift("✓ The outer dimensions and the geometry are correct.");
+  if (!mesh && m.out.byteLength > 0.8 * file.size) n.push("The file is not much smaller. The tool does not remove features from a single part.");
+  if (!r.unchecked && r.envelope_ok && !r.invalid_new.length) n.unshift(mesh ? "✓ The outer dimensions are correct." : "✓ The outer dimensions and the geometry are correct.");
+  if (mesh) n.push(f === FORMATS.stl ? "STL has no parts, colours or exact curves. The units are mm." : "GLB is for viewers. It has no exact curves. The units are metres, Y is up.");
   n.push("Small parts are not in this file. Do not use it to measure small clearances.");
   $("notes").replaceChildren(...n.map((x) => Object.assign(document.createElement("p"), { textContent: x })));
   $("sizes").textContent = `${mb(file.size)} → ${mb(m.out.byteLength)}`;
   if (url) URL.revokeObjectURL(url);
-  url = URL.createObjectURL(new Blob([m.out], { type: "model/step" }));
-  $("dl").href = url; $("dl").download = file.name.replace(/\.ste?p$/i, "") + "_simplified.step";
-  $("result").hidden = false; $("chip-b").textContent = `${mb(m.out.byteLength)} · ${num(r.solids_out)} solids · ${num(r.faces_out)} faces`;
+  url = URL.createObjectURL(new Blob([m.out], { type: f.mime }));
+  $("dl").href = url; $("dl").download = file.name.replace(READS, "") + "_silhouette" + f.ext; $("dl").textContent = `Download the ${f.name} file`;
+  $("result").hidden = false; $("chip-b").textContent = [mb(m.out.byteLength), f !== FORMATS.stl && `${num(r.solids_out)} ${mesh ? "parts" : "solids"}`, mesh ? `${num(r.triangles)} triangles` : `${num(r.faces_out)} faces`].filter(Boolean).join(" · ");
   $("dl").focus({ preventScroll: true });
 }
 
@@ -165,20 +169,21 @@ function changed() {
 }
 for (const k of IDS) { $(k).oninput = () => { if (k === "size") $("mm").value = ""; paint(k); changed(); }; paint(k); }
 $("mm").oninput = changed;
+for (const r of document.querySelectorAll("[name=fmt]")) r.onchange = () => { $("result").hidden = true; $("go").textContent = `Make the ${fmt().name} file`; };
 $("reset").onclick = () => { for (const k of IDS) { $(k).value = $(k).defaultValue; paint(k); } $("mm").value = ""; changed(); };
 $("red").onchange = () => A?.mark($("red").checked ? removed : []);
 $("go").onclick = async () => { clearTimeout(timer); next = null; if (active || !opened) return;
   const o = opts(), n = pickNo;
   if (heap > 0.75 * LIMIT && !await popup("Memory is almost full", `The engine uses ${gb(heap)} of ${gb(LIMIT)}. It can stop while it makes the file. A larger minimum part size uses less memory.`, "Continue", "Cancel")) return;
   if (n !== pickNo || active || !opened) return;
-  $("result").hidden = true; saving = { opts: o, pcurves: 0 }; send("write", { opts: { opts: o, pcurves: 0 } }); };
+  const f = fmt(); $("result").hidden = true; saving = { opts: o, pcurves: 0, fmt: f }; send("write", { opts: { opts: o, pcurves: 0, dst: "/o" + f.ext } }); };
 $("cancel").onclick = () => { pickNo++; fresh(); file = null; reset(); sync(); idle("The task is cancelled. Select a file to start again."); };
 function idle(t) { $("stage").textContent = t; $("pct-text").textContent = $("time").textContent = ""; }
 for (const b of document.querySelectorAll("[data-look]")) b.onclick = () => { if (A && opened) { A.look(...b.dataset.look.split(",").map(Number)); B.copy(A); } };
 function reset() {
   for (const k of ["chip-a", "chip-b", "dims", "limit"]) $(k).textContent = "";
   $("summary").replaceChildren(); $("result").hidden = true; blind = false; removed = [];
-  $("name").textContent = file ? file.name : "Put a STEP file here"; document.body.classList.remove("previewed");
+  $("name").textContent = file ? file.name : "Put a STEP or IGES file here"; document.body.classList.remove("previewed");
   A?.clear(); B?.clear();
 }
 function sync() {
@@ -187,7 +192,7 @@ function sync() {
 }
 async function pick(f) {
   if (!f) return;
-  if (!/\.ste?p$/i.test(f.name)) { popup("Incorrect file type", "Select a .step or .stp file."); return; }
+  if (!READS.test(f.name)) { popup("Incorrect file type", "Select a STEP file (.step, .stp) or an IGES file (.iges, .igs)."); return; }
   const n = ++pickNo, warn = Math.min(LIMIT, (navigator.deviceMemory || 8) * 0.5e9);
   if (need(f) > 0.5 * LIMIT || need(f) > warn) {
     const ok = await popup("This is a large file", `${f.name} is ${mb(f.size)}. The engine can need about ${gb(need(f))} of memory. The browser permits ${gb(LIMIT)}.` + (need(f) > LIMIT ? " It will probably stop." : " It can stop or be slow.") + "\n\nThe command line version does not have this limit.", "Continue", "Cancel");
@@ -198,7 +203,7 @@ async function pick(f) {
   file = f; reset();
   let buf;
   try { buf = await f.arrayBuffer(); } catch { return fail("The browser cannot read this file."); }
-  if (n === pickNo) send("open", { buf }, [buf]);
+  if (n === pickNo) send("open", { buf, opts: { src: "/i" + ext(f.name) } }, [buf]);
 }
 $("file").onchange = (e) => { pick(e.target.files[0]); e.target.value = ""; };
 let depth = 0; const over = (n) => document.body.classList.toggle("over", (depth = Math.max(0, n)) > 0);

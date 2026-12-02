@@ -1,6 +1,6 @@
 Copyright (c) 2026 Caribou Labs. All rights reserved.
 
-This licence covers the original code in this project (simplify_step.py, build_site.sh, the tests
+This licence covers the original code in this project (silhouette.py, build_site.sh, the tests
 and the files in site/, other than site/licenses/).
 
 1. You may use the hosted web page, free of charge, for any lawful purpose. You keep all rights in

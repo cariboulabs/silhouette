@@ -5,29 +5,30 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
-<meta name="description" content="Free STEP file simplifier by Caribou Labs. Makes large CAD models small in your browser. The file stays on your computer.">
+<meta name="description" content="Silhouette by Caribou Labs: a free STEP and IGES simplifier. Makes large CAD models light, with the same outer size, in your browser. Saves STEP, STL or GLB. The file stays on your computer.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' 'sha256-IMPORTMAP'; worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; form-action 'none'; base-uri 'none'">
 <link rel="icon" href="mark.svg">
-<title>STEP Simplifier</title>
+<title>Silhouette – CAD simplifier</title>
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/"}}</script>
 </head>
 <body>
-<header><img src="mark.svg" alt="" width="28" height="28"><h1>STEP Simplifier</h1><img class="brand" src="caribou-labs.png" alt="Caribou Labs" width="75" height="26"><span class="safe">The file stays on your computer</span><div class="tools"><button data-look="1,-1.3,.9">3D</button><button data-look="0,-.0001,1">Top</button><button data-look="0,-.0001,-1">Bottom</button><button data-look="0,-1,0">Front</button><button data-look="1,0,0">Right</button></div></header>
+<header><img src="mark.svg" alt="" width="28" height="28"><h1>Silhouette</h1><img class="brand" src="caribou-labs.png" alt="Caribou Labs" width="75" height="26"><span class="safe">The file stays on your computer</span><div class="tools"><button data-look="1,-1.3,.9">3D</button><button data-look="0,-.0001,1">Top</button><button data-look="0,-.0001,-1">Bottom</button><button data-look="0,-1,0">Front</button><button data-look="1,0,0">Right</button></div></header>
 <main>
 <aside>
 <section><h2><i>1</i>Select a file</h2>
-<label id="drop"><input id="file" type="file" accept=".step,.stp"><strong id="name">Put a STEP file here</strong><span>or click to select a file</span></label>
+<label id="drop"><input id="file" type="file" accept=".step,.stp,.iges,.igs"><strong id="name">Put a STEP or IGES file here</strong><span>or click to select a file</span></label>
 <p id="dims"></p><p id="nogl" hidden>WebGL is not available. The tool operates, but it cannot show the model.</p></section>
 <section id="settings"><h2><i>2</i>Adjust the settings<button id="reset" class="link">Reset</button></h2>
 <p class="hint">The preview changes when you move a control.</p>
 <div class="card"><label for="size"><span>Minimum part size</span><output id="o-size" for="size"></output></label><p>The tool removes each part that is shorter than this limit. The limit is a percentage of the diagonal of the model.</p><div class="dr" id="d-size"></div><input id="size" type="range" min="0" max="20" step="0.5" value="5"><p class="mm"><label for="mm">Or enter a value in mm</label><input id="mm" type="number" min="0" step="any" placeholder="-"></p><p id="limit" class="hint"></p></div><details><summary>More settings</summary><div class="card"><label for="empty"><span>Maximum empty space</span><output id="o-empty" for="empty"></output></label><p>The tool can replace a part with a block. A block also fills the empty space in the part. If the empty space is more than this value, the tool does not use a block.</p><div class="dr" id="d-empty"></div><input id="empty" type="range" min="0" max="0.9" step="0.05" value="0.5"></div><div class="card"><label for="hole"><span>Minimum hole diameter</span><output id="o-hole" for="hole"></output></label><p>The tool closes holes in flat plates if they are smaller than this value.</p><div class="dr" id="d-hole"></div><input id="hole" type="range" min="0" max="10" step="0.1" value="2"></div><div class="card"><label for="faces"><span>Maximum faces</span><output id="o-faces" for="faces"></output></label><p>If a small or medium part has more faces than this value, the tool replaces it with a block.</p><div class="dr" id="d-faces"></div><input id="faces" type="range" min="10" max="1000" step="10" value="100"></div></details></section>
 <section><h2><i>3</i>Make the file</h2><div id="summary"></div>
+<fieldset id="fmt"><legend>Format</legend><label><input type="radio" name="fmt" value="step" checked> STEP <small>exact solids, for CAD</small></label><label><input type="radio" name="fmt" value="stl"> STL <small>mesh, for printers and tools</small></label><label><input type="radio" name="fmt" value="glb"> GLB <small>mesh with colours, for viewers</small></label></fieldset>
 <button id="go" disabled>Make the STEP file</button>
 <div id="result" hidden><p id="sizes"></p><a id="dl">Download the STEP file</a><div id="notes"></div></div></section>
 </aside>
 <div id="stage-col">
-<div id="busy"><div class="row"><span id="stage" role="status">Select a STEP file to start.</span><span><span id="time"></span> <b id="pct-text"></b></span></div><progress id="prog" max="1" value="0" aria-labelledby="stage"></progress><button id="cancel">Cancel</button></div>
+<div id="busy"><div class="row"><span id="stage" role="status">Select a STEP or IGES file to start.</span><span><span id="time"></span> <b id="pct-text"></b></span></div><progress id="prog" max="1" value="0" aria-labelledby="stage"></progress><button id="cancel">Cancel</button></div>
 <figure><figcaption><b>Original</b><label><input id="red" type="checkbox" checked> Show removed parts in red</label><span id="chip-a"></span></figcaption><div class="v" id="before"></div></figure>
 <figure><figcaption><b>Simplified preview</b><span id="chip-b"></span></figcaption><div class="v" id="after"></div></figure>
 

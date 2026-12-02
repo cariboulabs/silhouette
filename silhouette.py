@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Caribou Labs. All rights reserved. See LICENSE.
-"""Make a lightweight envelope model from any STEP file.
+"""Silhouette: make a light model with the same outer size from a STEP or IGES file.
 
-python simplify_step.py in.step out.step [--min-size MM] [--min-hole MM] [--overfill 0.5]
+python silhouette.py in.step out.step [--min-size MM] [--min-hole MM] [--overfill 0.5]
+
+Reads .step/.stp and .iges/.igs. Writes .step/.stp, .stl (mm) or .glb (glTF: metres, Y up).
 
 Policy: small parts are dropped; a kept part is replaced only by a shape with the same
 extents, adding at most `overfill` empty volume (more only for parts over `max_faces`);
@@ -22,6 +24,7 @@ from OCP.BRepTools import BRepTools
 from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Vec
 from OCP.IFSelect import IFSelect_RetDone
+from OCP.IGESCAFControl import IGESCAFControl_Reader
 from OCP.Interface import Interface_Static
 from OCP.Quantity import Quantity_Color, Quantity_TOC_RGB
 from OCP.ShapeFix import ShapeFix_Shape
@@ -43,6 +46,18 @@ progress = lambda frac, text: None   # replaced by the web page
 KEEP_FACES = 8          # already as simple as a box with a hole: never touch
 CLUSTER_GAP = 0.02      # mm; small solids closer than this are one component
 HUGE = 1e6              # mm; bboxes above this come from broken surfaces
+READERS = {".step": STEPCAFControl_Reader, ".stp": STEPCAFControl_Reader,
+           ".iges": IGESCAFControl_Reader, ".igs": IGESCAFControl_Reader}
+WRITES = (".step", ".stp", ".stl", ".glb")
+
+
+def ext(path):
+    import os
+    return os.path.splitext(path)[1].lower()
+
+
+def is_mesh(path):
+    return ext(path) in (".stl", ".glb")
 
 
 def subs(s, kind):
@@ -134,12 +149,14 @@ class Inst:
 
 def load(path, prog=None):
     prog = prog or (lambda f: None)
+    if ext(path) not in READERS:
+        raise ValueError("The tool reads STEP (.step, .stp) and IGES (.iges, .igs) files.")
     doc = TDocStd_Document(XStr("x"))
-    r = STEPCAFControl_Reader()
+    r = READERS[ext(path)]()
     r.SetNameMode(True)
     r.SetColorMode(True)
     if r.ReadFile(path) != IFSelect_RetDone or not r.Transfer(doc):
-        raise ValueError("The tool cannot read this STEP file.")
+        raise ValueError("The tool cannot read this file.")
     tool = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
     ctool = XCAFDoc_DocumentTool.ColorTool_s(doc.Main())
     defs, insts, bad = {}, [], []
@@ -393,12 +410,16 @@ def plan(insts, min_size=None, min_pct=5.0, min_hole=2.0, overfill=0.5, max_face
 
 
 def placed(i, shape=None):
-    V, T = (i.d.V, i.d.T) if shape is None else mesh(shape)
-    return V @ i.rot.T + mat(i.loc)[:, 3], T, i.d.color
+    V, T = (i.d.V, i.d.T) if shape is None or shape is i.d.shape else mesh(shape)
+    return V @ i.rot.T + mat(i.loc)[:, 3], T, i.d.color, i.d.name
+
+
+def out_parts(p):
+    return [placed(i, i.d.out) for i in p["keep"]] + [(*mesh(box(lo, hi)), c, n) for lo, hi, c, n in p["boxes"]]
 
 
 def plan_glb(p, path):
-    write_glb(path, [placed(i, i.d.out) for i in p["keep"]] + [(*mesh(box(lo, hi)), c) for lo, hi, c, _ in p["boxes"]])
+    write_glb(path, out_parts(p))
 
 
 def stats(p, insts):
@@ -417,15 +438,15 @@ def source_invalid(p):
 
 def export(p, insts, bad, dst, prog=None):
     prog = prog or (lambda f, t: None)
-    prog(0.0, "Writing STEP")
-    write(dst, p["keep"], p["boxes"])
+    prog(0.0, "Writing the file")
+    write(dst, p)
     prog(0.4, "Checking the result")
     rep = stats(p, insts)
     rep.update(verify(dst, p["LO"], p["HI"]))
-    src_bad = source_invalid(p)
+    src_bad = source_invalid(p) if not is_mesh(dst) else set()
     if set(rep["invalid_parts"]) - src_bad:      # some surfaces do not survive without pcurves
         prog(0.7, "Rewriting with full curve data")
-        write(dst, p["keep"], p["boxes"], pcurves=1)
+        write(dst, p, pcurves=1)
         rep.update(verify(dst, p["LO"], p["HI"]))
     rep["invalid_new"] = sorted(set(rep["invalid_parts"]) - src_bad)
     rep.update(unreadable=sorted(set(bad)), n_unreadable=len(bad))
@@ -449,7 +470,7 @@ def run(src, dst, glb=None, src_glb=None, **opts):
 class Session:
     """One loaded file, kept in memory between preview updates (used by the web page)."""
     def open(self, src, glb):
-        progress(0.02, "Reading STEP file")
+        progress(0.02, "Reading the file")
         self.insts, self.bad = load(src, lambda f: progress(0.5 + 0.4 * f, "Building 3D model"))
         progress(0.92, "Preparing view")
         write_glb(glb, [placed(i) for i in self.insts])
@@ -473,13 +494,26 @@ class Session:
         """save() without the check: the page runs verify() in a second engine, which has its own memory."""
         if getattr(self, "opts", None) != opts:
             self.p, self.opts = plan(self.insts, **opts), opts
-        progress(0.1, "Writing STEP")
-        write(dst, self.p["keep"], self.p["boxes"], pcurves)
-        return dict(stats(self.p, self.insts), src_bad=sorted(source_invalid(self.p)), n_unreadable=len(self.bad),
+        progress(0.1, "Writing the file")
+        write(dst, self.p, pcurves)
+        src_bad = sorted(source_invalid(self.p)) if not is_mesh(dst) else []
+        return dict(stats(self.p, self.insts), src_bad=src_bad, n_unreadable=len(self.bad),
                     LO=self.p["LO"].tolist(), HI=self.p["HI"].tolist())
 
 
-def write(dst, keep, boxes, pcurves=0):
+def write(dst, p, pcurves=0):
+    """The planned model, in the format that the file name gives."""
+    if ext(dst) == ".stl":
+        write_stl(dst, out_parts(p))
+    elif ext(dst) == ".glb":
+        write_glb(dst, out_parts(p), yup=True)
+    elif ext(dst) in (".step", ".stp"):
+        write_step(dst, p["keep"], p["boxes"], pcurves)
+    else:
+        raise ValueError("The tool writes STEP (.step, .stp), STL (.stl) and glTF (.glb) files.")
+
+
+def write_step(dst, keep, boxes, pcurves=0):
     doc = TDocStd_Document(XStr("o"))
     T = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
     C = XCAFDoc_DocumentTool.ColorTool_s(doc.Main())
@@ -510,6 +544,8 @@ def write(dst, keep, boxes, pcurves=0):
 def verify(dst, LO, HI):
     """Re-read what was written; trust nothing held in memory."""
     LO, HI = np.array(LO), np.array(HI)
+    if is_mesh(dst):
+        return verify_mesh(dst, LO, HI)
     insts, bad = load(dst)
     lo, hi = np.min([i.lo for i in insts], 0), np.max([i.hi for i in insts], 0)
     err = float(np.abs(np.r_[lo - LO, hi - HI]).max())
@@ -520,22 +556,48 @@ def verify(dst, LO, HI):
 
 
 
-def write_glb(path, parts):
+YUP = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)   # CAD Z up -> glTF Y up
+
+
+def write_glb(path, parts, yup=False):
+    """yup=False is for the page's own viewer; files for other programs follow glTF (Y up)."""
     import trimesh
     s = trimesh.Scene()
-    for k, (V, T, c) in enumerate(parts):
+    for k, (V, T, c, *name) in enumerate(parts):
         if len(T):
-            m = trimesh.Trimesh(V * 0.001, T, process=False)
+            m = trimesh.Trimesh(V * 0.001 @ (YUP.T if yup else np.eye(3)), T, process=False)
             m.visual = trimesh.visual.TextureVisuals(material=trimesh.visual.material.PBRMaterial(
                 baseColorFactor=[*(int(255 * x) for x in c), 255], metallicFactor=0.1, roughnessFactor=0.7))
-            s.add_geometry(m, node_name=f"p{k}", geom_name=f"g{k}")
+            n = f"{name[0]}_{k}" if yup and name else f"p{k}"
+            s.add_geometry(m, node_name=n, geom_name=f"g{k}")
     s.export(path)
+
+
+def write_stl(path, parts):
+    """One binary STL in mm. STL has no parts or colours."""
+    import trimesh
+    ms = [trimesh.Trimesh(V, T, process=False) for V, T, *_ in parts if len(T)]
+    trimesh.util.concatenate(ms).export(path, file_type="stl")
+
+
+def verify_mesh(dst, LO, HI):
+    """Mesh files have no solids to check: only the outer size."""
+    import trimesh
+    g = trimesh.load(dst, file_type=ext(dst)[1:])
+    lo, hi = g.bounds
+    if ext(dst) == ".glb":                        # back to mm, Z up
+        lo, hi = np.sort(np.array([lo, hi]) * 1000 @ YUP, 0)
+    err = float(np.abs(np.r_[lo - LO, hi - HI]).max())
+    geoms = list(g.geometry.values()) if hasattr(g, "geometry") else [g]
+    return dict(solids_out=len(geoms), triangles=sum(len(m.faces) for m in geoms), size_mm=(hi - lo).round(3).tolist(),
+                envelope_error_mm=round(err, 4), envelope_ok=err <= max(0.05, 2e-4 * float(np.linalg.norm(HI - LO))),
+                invalid_parts=[])
 
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("src")
-    p.add_argument("dst")
+    p.add_argument("dst", help="output file: .step, .stp, .stl or .glb")
     p.add_argument("--min-size", type=float, help="drop parts smaller than this [mm]; overrides --min-pct")
     p.add_argument("--min-pct", type=float, default=5.0, help="same, as %% of the model diagonal")
     p.add_argument("--min-hole", type=float, default=2.0, help="keep plate holes at least this big [mm]")
@@ -549,6 +611,8 @@ def main(argv=None):
     import os
     if os.path.realpath(a.src) == os.path.realpath(a.dst):
         p.error("refusing to overwrite the input file")
+    if ext(a.dst) not in WRITES:
+        p.error("the output file must end in " + ", ".join(WRITES))
     try:
         rep = run(a.src, a.dst, glb=a.glb, src_glb=a.src_glb, min_size=a.min_size, min_pct=a.min_pct,
                   min_hole=a.min_hole, overfill=a.overfill, max_faces=a.max_faces)

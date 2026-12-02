@@ -8,7 +8,7 @@ from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 from OCP.BRep import BRep_Builder
-from simplify_step import load, Session, main, not_memory, run, verify
+from silhouette import load, Session, main, not_memory, run, verify
 
 
 def B(x, y, z, a, b, c):
@@ -129,3 +129,32 @@ def test_bad_input_and_overwrite_refused(tmp_path):
         with pytest.raises(SystemExit):
             main([str(tmp_path / "x.step"), str(tmp_path / dst)])
     assert (tmp_path / "x.step").read_text() == "not a step file"
+
+
+def test_iges_in_and_mesh_out(tmp_path):
+    from OCP.IGESControl import IGESControl_Writer
+    import trimesh
+    plate = drill(B(0, 0, 0, 80, 50, 1.6), (4, 4, 1.5), (76, 46, 1.5))
+    w = IGESControl_Writer("MM", 1)
+    w.AddShape(plate)
+    w.AddShape(B(10, 10, 1.6, 20, 10, 15))
+    w.ComputeModel()
+    i = str(tmp_path / "i.igs")
+    assert w.Write(i)
+    ok(run(i, str(tmp_path / "o.step")))
+    for name in ("o.stl", "o.glb"):
+        o = str(tmp_path / name)
+        r = run(i, o)
+        ok(r)
+        assert r["triangles"] > 0 and r["size_mm"] == [80, 50, 16.6]
+    up = trimesh.load(str(tmp_path / "o.glb")).bounds   # glTF: metres, Y up
+    assert abs(up[1][1] - up[0][1] - 0.0166) < 1e-6
+
+
+def test_unknown_formats_refused(tmp_path):
+    i, _ = save(tmp_path, B(0, 0, 0, 10, 10, 10))
+    with pytest.raises(SystemExit):
+        main([i, str(tmp_path / "o.obj")])
+    (tmp_path / "x.obj").write_text("v 0 0 0")
+    with pytest.raises(SystemExit):
+        main([str(tmp_path / "x.obj"), str(tmp_path / "o.step")])

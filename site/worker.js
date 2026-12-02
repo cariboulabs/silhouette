@@ -6,20 +6,19 @@ const ready = (async () => {
   py = await loadPyodide({ indexURL: new URL("./vendor/pyodide/", import.meta.url).href, stdout: () => {}, stderr: () => {} });
   const list = await (await fetch("./vendor/wheels.json")).json();
   await py.loadPackage(list.map((w) => new URL("./vendor/" + w, import.meta.url).href), { messageCallback: () => {} });
-  py.FS.writeFile("simplify_step.py", await (await fetch("./simplify_step.py")).text());
+  py.FS.writeFile("silhouette.py", await (await fetch("./silhouette.py")).text());
   py.globals.set("_prog", prog);
   session = await py.runPythonAsync(`
 import sys, json; sys.path.insert(0, '.')
-import simplify_step as s
+import silhouette as s
 s.progress = lambda f, t: _prog(float(f), t)
 class W(s.Session):
     def do(self, op, arg):
-        if op == "open": r = self.open("/i.step", "/o.glb")
-        elif op == "preview": r = self.preview(json.loads(arg), "/o.glb")
-        elif op == "write":
-            a = json.loads(arg); r = self.write(a["opts"], "/o.step", a["pcurves"])
-        else:
-            a = json.loads(arg); s.progress(0.1, "Checking the result"); r = s.verify("/i.step", a["LO"], a["HI"])
+        a = json.loads(arg)
+        if op == "open": r = self.open(a["src"], "/o.glb")
+        elif op == "preview": r = self.preview(a, "/o.glb")
+        elif op == "write": r = self.write(a["opts"], a["dst"], a["pcurves"])
+        else: s.progress(0.1, "Checking the result"); r = s.verify(a["src"], a["LO"], a["HI"])
         return json.dumps(r)
 W()`);
   postMessage({ ready: true });
@@ -32,12 +31,12 @@ async function handle({ id, op, buf, opts }) {
   job = id;
   try {
     await ready;
-    if (buf) { py.FS.writeFile("/i.step", new Uint8Array(buf)); buf = null; }
+    if (buf) { py.FS.writeFile(opts.src, new Uint8Array(buf)); buf = null; }
     const info = JSON.parse(session.do(op, JSON.stringify(opts || {})));
-    const path = { open: "/o.glb", preview: "/o.glb", write: "/o.step" }[op];
+    const path = { open: "/o.glb", preview: "/o.glb", write: opts?.dst }[op];
     let out = null;
     if (path) { out = py.FS.readFile(path).buffer; py.FS.unlink(path); }
-    if (op === "open" || op === "check") py.FS.unlink("/i.step");
+    if (op === "open" || op === "check") py.FS.unlink(opts.src);
     postMessage({ job, op, info, out, heap: py._module.HEAP8.length }, out ? [out] : []);
   } catch (e) {
     const t = String(e.message || e).trim().split("\n").pop();

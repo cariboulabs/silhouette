@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 PYODIDE=0.29.3 THREE=0.170.0
 OCP=cadquery_ocp_novtk-7.9.3.0-cp313-cp313-pyemscripten_2025_0_wasm32.whl
 rm -rf _site && mkdir -p _site/vendor/pyodide _site/vendor/three/{loaders,controls,utils}
-cp -r site/* simplify_step.py LICENSE _site/ && mv _site/LICENSE _site/LICENSE.txt
+cp -r site/* silhouette.py LICENSE _site/ && mv _site/LICENSE _site/LICENSE.txt
 get() { curl -fsSL --retry 3 -o "$2" "$1"; }
 CDN=https://cdn.jsdelivr.net/pyodide/v$PYODIDE/full
 for f in pyodide.mjs pyodide.asm.js pyodide.asm.wasm python_stdlib.zip pyodide-lock.json; do get $CDN/$f _site/vendor/pyodide/$f; done

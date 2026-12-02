@@ -6,3 +6,9 @@ __pycache__/
 *.STP
 *.glb
 _site/
+*.igs
+*.iges
+*.IGS
+*.IGES
+*.stl
+*.STL
