@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Caribou Labs. All rights reserved. See LICENSE.txt.
+// Copyright (c) 2026 Caribou Labs. MIT licence, see LICENSE.txt.
 // Small drawings that change with the settings. All input is numeric.
 const svg = (s) => `<svg viewBox="0 0 300 84" aria-hidden="true">${s}</svg>`;
 const arrow = `<path class="ar" d="M139 42h22m-6-5 6 5-6 5"/>`;

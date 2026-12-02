@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 Caribou Labs. All rights reserved. See LICENSE.
+# Copyright (c) 2026 Caribou Labs. MIT licence, see LICENSE.
 """Silhouette: make a light model with the same outer size from a STEP or IGES file.
 
 python silhouette.py in.step out.step [--min-size MM] [--min-hole MM] [--overfill 0.5]

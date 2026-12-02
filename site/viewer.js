@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Caribou Labs. All rights reserved. See LICENSE.txt.
+// Copyright (c) 2026 Caribou Labs. MIT licence, see LICENSE.txt.
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";

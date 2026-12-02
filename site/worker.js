@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Caribou Labs. All rights reserved. See LICENSE.txt.
+// Copyright (c) 2026 Caribou Labs. MIT licence, see LICENSE.txt.
 import { loadPyodide } from "./vendor/pyodide/pyodide.mjs";
 let py, session, job = 0;
 const prog = (f, text) => postMessage({ job, prog: f, text });

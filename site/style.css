@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 Caribou Labs. All rights reserved. See LICENSE.txt.
+/* Copyright (c) 2026 Caribou Labs. MIT licence, see LICENSE.txt.
    Design tokens are the based on cler-fg and rflock, with more contrast. Components use token names only. */
 :root{color-scheme:dark;--accent:#b81828;--accent-hi:#d11f33;--accent-fg:#fff;--ok:#2e8b57;--ok-fg:#5cc794;--danger-fg:#e66767;--danger-bg:#37181c;--danger-border:#6e2a30;
 --bg-0:#0e1116;--bg-1:#1b222b;--bg-2:#27303b;--border:#3a4552;--border-hi:#566475;--fg:#f2f6fa;--muted:#c3cdd8;--faint:#a3b0be;--part:#9fb2c8;

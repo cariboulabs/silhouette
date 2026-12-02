@@ -46,3 +46,7 @@ The output is read back and checked for outer size, and a STEP output also for v
 - "Same outer size" is for the whole model. Dropped parts can stick out locally: not for tight clearance checks.
 - It hides little: exact parts keep all their detail. Review before sharing confidential designs.
 - Never commit customer CAD here (`.gitignore` blocks STEP, IGES, STL and GLB files).
+
+## Licence
+
+MIT, see `LICENSE`. Third-party components keep their own licences (`site/licenses.html`); Open CASCADE is LGPL 2.1.

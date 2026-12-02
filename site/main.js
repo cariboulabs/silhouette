@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Caribou Labs. All rights reserved. See LICENSE.txt.
+// Copyright (c) 2026 Caribou Labs. MIT licence, see LICENSE.txt.
 import { Viewer } from "./viewer.js";
 import { draw } from "./drawings.js";
 const $ = (id) => document.getElementById(id), mb = (n) => (n / 1e6).toFixed(2) + " MB", num = (n) => n.toLocaleString("en");
